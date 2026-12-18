@@ -1,0 +1,35 @@
+# StatefulData API reference
+
+Import `dev.konstantinvoronov.statefuldata.*`. `StatefulData<T, E : Any>` wraps a payload of type `T` and uses `E` for domain failures. `T` can be nullable. See the [README](README.md) for lifecycle and concurrency examples.
+
+## Lifecycle variants
+
+| Variant | `value` | Other fields |
+| --- | --- | --- |
+| `Uninitialized<T, E>` | `null` | |
+| `Loading<T, E>` | `prev` | `prev`, optional `future` and `completer` |
+| `Empty<T, E>` | `null` | |
+| `Ready<T, E>` | Current payload | |
+| `Dirty<T, E>` | Current payload | `prev`, `kind`, optional `dirtyAt` |
+| `Updating<T, E>` | Proposed payload | `prev`, optional `future` and `completer` |
+| `Failure<T, E>` | `prev` | Typed `failure` and `prev` |
+
+Every variant has optional `sequence: Long?` and `updatedAt: Instant?`. Constructors default both to null. Transition helpers advance a non-null sequence by one by default, and an explicit sequence overrides the default. The caller supplies `updatedAt` independently for each snapshot. `dirtyAt` is specific to `Dirty`.
+
+## Transitions
+
+| Helper | Result |
+| --- | --- |
+| `toLoading()` | `Loading` with the best available previous value. |
+| `toDirty(newValue)` | `Dirty` with a current value and `EditedDirty` by default. Pass `ValidatedDirty`, `CachedDirty`, or an app-defined `DirtyKind` as needed. |
+| `toUpdating(newValue)` | `Updating` with the proposed value and previous context. |
+| `toFailure(failure)` | `Failure` with the supplied error and previous context. |
+| `toNewValue(newValue)` | `Ready` with the replacement value. |
+
+The previous-value rules follow the Dart library. A transition usually takes the source snapshot's current value. When the current value of `Dirty` is null, the transition tries its `prev`. A null `Updating` payload also falls back to `prev` for loading, dirty, and updating transitions. For a failed update, an explicit null attempted value leaves `Failure.prev` null.
+
+## Reading values
+
+- `valueOrNull()` returns the current or available previous value.
+- `either(onValue, onNoValue)` calls `onValue` for `Ready`, `Dirty`, and `Updating`, including a current null when `T` is nullable. `Loading` and `Failure` take that same branch if they have a non-null `prev`. In the absence branch, a `Failure` passes its typed error and other variants pass null.
+- `deferredValueOrNull()` returns a completed `Deferred` for an immediately available value. A `Loading` without a previous value reuses its `future` when provided. Other absent values produce a completed deferred containing null. To share a manually completed load, supply the same `CompletableDeferred` as `future` and `completer`. The caller owns its completion and cancellation.
