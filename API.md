@@ -14,7 +14,7 @@ Import `dev.konstantinvoronov.statefuldata.*`. `StatefulData<T, E : Any>` wraps 
 | `Updating<T, E>` | Proposed payload | `prev`, optional `future` and `completer` |
 | `Failure<T, E>` | `prev` | Typed `failure` and `prev` |
 
-Every variant has optional `sequence: Long?` and `updatedAt: Instant?`. Constructors default both to null. Transition helpers advance a non-null sequence by one by default, and an explicit sequence overrides the default. The caller supplies `updatedAt` independently for each snapshot. `dirtyAt` is specific to `Dirty`.
+Every variant has optional `sequence: Long?` and `updatedAt: Instant?`. Constructors default both to null. Transition helpers advance a non-null sequence by one by default, and an explicit sequence overrides the default. `toLoading()` and `toFailure()` inherit the receiver’s `updatedAt` when the argument is omitted or null. A non-null argument overrides it. The helpers that take a new payload (`toNewValue`, `toUpdating`, and `toDirty`) default `updatedAt` to null. `dirtyAt` is specific to `Dirty`.
 
 ## Transitions
 
@@ -25,6 +25,12 @@ Every variant has optional `sequence: Long?` and `updatedAt: Instant?`. Construc
 | `toUpdating(newValue)` | `Updating` with the proposed value and previous context. |
 | `toFailure(failure)` | `Failure` with the supplied error and previous context. |
 | `toNewValue(newValue)` | `Ready` with the replacement value. |
+
+```kotlin
+val refreshing = snapshot.toLoading() // Inherits snapshot.updatedAt.
+val alsoRefreshing = snapshot.toLoading(updatedAt = null) // Also inherits snapshot.updatedAt.
+val failed = refreshing.toFailure(problem, updatedAt = null) // Inherits refreshing.updatedAt.
+```
 
 The previous-value rules follow the Dart library. A transition usually takes the source snapshot's current value. When the current value of `Dirty` is null, the transition tries its `prev`. A null `Updating` payload also falls back to `prev` for loading, dirty, and updating transitions. For a failed update, an explicit null attempted value leaves `Failure.prev` null.
 

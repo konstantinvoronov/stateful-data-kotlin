@@ -16,7 +16,7 @@ val saved: StatefulData<String, UserError> = Ready(
     updatedAt = Instant.parse("2025-12-02T09:00:00Z"),
 )
 val cached = saved.toDirty("Ada", kind = CachedDirty, updatedAt = saved.updatedAt)
-val refreshing = cached.toLoading(updatedAt = cached.updatedAt)
+val refreshing = cached.toLoading()
 val fresh = refreshing.toNewValue(
     "Ada Lovelace",
     updatedAt = Instant.parse("2025-12-02T10:00:00Z"),
@@ -55,7 +55,7 @@ A failed save can still display the attempted value. If your app rolls back inst
 ## Sequence and update time
 
 - `sequence: Long?` orders snapshots. Constructors default to null. Each transition, including `toNewValue`, advances a non-null sequence by one and leaves an unsequenced snapshot unsequenced. Pass `sequence` explicitly to override that default. Producers coordinate concurrent emissions and handle stale or duplicate results.
-- `updatedAt: kotlinx.datetime.Instant? = null` is supplied by the caller. It can come from the backend or describe an update in the app. Every constructor and transition uses the supplied value directly. To carry it across snapshots for the same payload, pass the previous snapshot’s `updatedAt` explicitly. `dirtyAt` still describes when a value became dirty.
+- `updatedAt: kotlinx.datetime.Instant?` can come from the backend or describe an update in the app. `toLoading()` and `toFailure()` inherit the receiver’s timestamp when the argument is omitted or null. Pass a non-null timestamp to override it. Constructors and the helpers that take a new payload (`toNewValue`, `toUpdating`, and `toDirty`) default to null. `dirtyAt` describes when a value became dirty.
 
 `toNewValue` returns a `Ready` snapshot with the replacement payload. In the example, the cached and loading snapshots reuse the original payload’s update time and the fresh snapshot takes the time supplied with the replacement.
 
@@ -104,7 +104,7 @@ class ProfileController(private val repository: UserRepository) {
     suspend fun refresh() {
         val loading = mutex.withLock {
             val snapshot = current.value
-            snapshot.toLoading(updatedAt = snapshot.updatedAt)
+            snapshot.toLoading()
                 .also { current.value = it }
         }
 
@@ -118,7 +118,7 @@ class ProfileController(private val repository: UserRepository) {
         } catch (_: OfflineException) {
             mutex.withLock {
                 if (current.value.sequence == loading.sequence) {
-                    current.value = loading.toFailure(ProfileError.Offline, updatedAt = loading.updatedAt)
+                    current.value = loading.toFailure(ProfileError.Offline)
                 }
             }
         }

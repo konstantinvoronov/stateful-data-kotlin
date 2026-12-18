@@ -39,12 +39,13 @@ sealed class StatefulData<T, E : Any>(
         else -> CompletableDeferred<T?>(value)
     }
 
+    /** Start loading with the previous value and this snapshot's timestamp by default. */
     fun toLoading(
         future: Deferred<T>? = null,
         completer: CompletableDeferred<T>? = null,
         sequence: Long? = nextSequence(),
         updatedAt: Instant? = null,
-    ): Loading<T, E> = Loading(this, future, completer, sequence, updatedAt)
+    ): Loading<T, E> = Loading(this, future, completer, sequence, updatedAt ?: this.updatedAt)
 
     fun toUpdating(
         newValue: T,
@@ -62,11 +63,12 @@ sealed class StatefulData<T, E : Any>(
         updatedAt: Instant? = null,
     ): Dirty<T, E> = Dirty(newValue, this, kind, dirtyAt, sequence, updatedAt)
 
+    /** Record a failure with the previous value and this snapshot's timestamp by default. */
     fun toFailure(
         failure: E,
         sequence: Long? = nextSequence(),
         updatedAt: Instant? = null,
-    ): Failure<T, E> = Failure(failure, this, sequence, updatedAt)
+    ): Failure<T, E> = Failure(failure, this, sequence, updatedAt ?: this.updatedAt)
 
     /** Replace the payload with a ready value and optional caller-supplied timestamp. */
     fun toNewValue(

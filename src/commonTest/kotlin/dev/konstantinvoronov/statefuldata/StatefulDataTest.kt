@@ -16,24 +16,33 @@ class StatefulDataTest {
     private object ConflictDirty : DirtyKind
 
     @Test
-    fun updatedAtIsSuppliedIndependentlyOfThePreviousValue() {
+    fun loadingAndFailureInheritUpdatedAtAndAcceptExplicitOverrides() {
         val backendTime = Instant.parse("2025-12-02T00:00:00Z")
         val localTime = Instant.parse("2025-12-03T00:00:00Z")
         val ready = Ready<String, Problem>("saved", sequence = 1, updatedAt = backendTime)
         val cached = ready.toDirty("saved", CachedDirty, updatedAt = ready.updatedAt)
         val loading = cached.toLoading()
-        val failure = loading.toFailure(Problem.Offline, updatedAt = backendTime)
+        val failure = loading.toFailure(Problem.Offline)
         val updating = failure.toUpdating("edited", updatedAt = localTime)
 
         assertEquals(backendTime, cached.updatedAt)
         assertEquals("saved", loading.prev)
-        assertNull(loading.updatedAt)
+        assertEquals(backendTime, loading.updatedAt)
+        assertEquals(3L, loading.sequence)
+        assertEquals(localTime, cached.toLoading(updatedAt = localTime).updatedAt)
+        assertEquals(backendTime, cached.toLoading(updatedAt = null).updatedAt)
         assertEquals("saved", failure.prev)
         assertEquals(backendTime, failure.updatedAt)
+        assertEquals(4L, failure.sequence)
+        assertEquals(backendTime, loading.toFailure(Problem.Offline, updatedAt = null).updatedAt)
+        assertEquals(localTime, loading.toFailure(Problem.Offline, updatedAt = localTime).updatedAt)
         assertEquals(localTime, updating.updatedAt)
         assertNull(ready.toDirty("saved", CachedDirty).updatedAt)
-        assertNull(ready.toFailure(Problem.Offline).updatedAt)
-        assertNull(Ready<String, Problem>("saved").updatedAt)
+        assertNull(ready.toUpdating("edited").updatedAt)
+        assertNull(Failure(Problem.Offline, previous = ready).updatedAt)
+        assertNull(Loading(previous = ready).updatedAt)
+        assertNull(Ready<String, Problem>("saved").toLoading().updatedAt)
+        assertNull(Uninitialized<String, Problem>().toFailure(Problem.Offline).updatedAt)
     }
 
     @Test
@@ -80,7 +89,7 @@ class StatefulDataTest {
         val originalTime = Instant.parse("2025-12-02T00:00:00Z")
         val replacementTime = Instant.parse("2025-12-03T00:00:00Z")
         val ready = Ready<String, Problem>("saved", sequence = 5, updatedAt = originalTime)
-        val loading = ready.toLoading(updatedAt = originalTime)
+        val loading = ready.toLoading()
 
         assertNull(loading.toNewValue("fresh").updatedAt)
         val fresh = loading.toNewValue("fresh", sequence = 20, updatedAt = replacementTime)
