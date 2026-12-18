@@ -147,4 +147,4 @@ Run `./gradlew jvmTest` with JDK 17 or newer. On Apple silicon with Xcode, run `
 
 ## Local publication
 
-Run `./gradlew publishToMavenLocal -PreleaseVersion=<version>` on a Mac to install the JVM and iOS artifacts locally. Replace `<version>` with the version you want to test. The provisional coordinates are `dev.konstantinvoronov:stateful-data:<version>`. Use `-PreleaseGroup=<group>` to select a different publisher namespace.
+Run `./gradlew publishToMavenLocal -PreleaseVersion=<version>` on a Mac to install the JVM and iOS artifacts locally. Replace `<version>` with the version you want to test. The coordinates are `io.github.konstantinvoronov:stateful-data:<version>`. Use `-PreleaseGroup=<group>` to select a different publisher namespace.

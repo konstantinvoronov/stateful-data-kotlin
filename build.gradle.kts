@@ -3,8 +3,9 @@ plugins {
     `maven-publish`
 }
 
-group = providers.gradleProperty("releaseGroup").getOrElse("dev.konstantinvoronov")
+group = providers.gradleProperty("releaseGroup").getOrElse("io.github.konstantinvoronov")
 providers.gradleProperty("releaseVersion").orNull?.let { version = it }
+val sourceRepository = "https://github.com/konstantinvoronov/stateful-data-kotlin"
 
 repositories {
     mavenCentral()
@@ -27,8 +28,14 @@ kotlin {
     }
 }
 
+val publicationDocs by tasks.registering(Jar::class) {
+    archiveClassifier.set("javadoc")
+    from("README.md", "API.md", "LICENSE")
+}
+
 publishing {
     publications.withType<MavenPublication>().configureEach {
+        artifact(publicationDocs)
         artifact(file("LICENSE")) {
             classifier = "license"
             extension = "txt"
@@ -36,6 +43,12 @@ publishing {
         pom {
             name.set("StatefulData")
             description.set("A Kotlin Multiplatform model for payload lifecycle and typed failures.")
+            url.set(sourceRepository)
+            scm {
+                url.set(sourceRepository)
+                connection.set("scm:git:$sourceRepository.git")
+                developerConnection.set("scm:git:ssh://git@github.com/konstantinvoronov/stateful-data-kotlin.git")
+            }
             licenses {
                 license {
                     name.set("MIT License")
