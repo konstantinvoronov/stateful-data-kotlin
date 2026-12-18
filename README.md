@@ -2,6 +2,16 @@
 
 A standalone Kotlin Multiplatform port of Konstantin Voronov’s [stateful_data 1.0.7](https://github.com/konstantinvoronov/stateful_data) for modeling a payload’s lifecycle. The core lives in `commonMain` and builds for JVM and iOS. Android apps can use the JVM artifact. See [LICENSE](LICENSE) for the upstream MIT terms.
 
+## Installation
+
+Add the dependency to `commonMain` in a Kotlin Multiplatform project or to the dependencies block in a JVM or Android project. Resolve it from Maven Central.
+
+```kotlin
+implementation("io.github.konstantinvoronov:stateful-data:0.1.2")
+```
+
+Version 0.1.2 targets Java 17 for JVM and Android consumers. It also includes the Kotlin/Native variants for iOS devices and simulators.
+
 ## Lifecycle in action
 
 ```kotlin
@@ -164,7 +174,7 @@ Pass a `dirtyKindSerializer` if your app uses custom dirty kinds. A restored `Lo
 
 ## Build and test
 
-Run `./gradlew jvmTest` with JDK 17 or newer. On Apple silicon with Xcode, run `./gradlew iosSimulatorArm64Test` to execute the same common tests on the iOS simulator.
+Install JDK 17 for the JVM toolchain, then run `./gradlew jvmTest`. Gradle itself can run on a newer supported JDK. On Apple silicon with Xcode, run `./gradlew iosSimulatorArm64Test` to execute the same common tests on the iOS simulator.
 
 ## Local publication
 
