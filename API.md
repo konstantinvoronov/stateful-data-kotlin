@@ -33,3 +33,9 @@ The previous-value rules follow the Dart library. A transition usually takes the
 - `valueOrNull()` returns the current or available previous value.
 - `either(onValue, onNoValue)` calls `onValue` for `Ready`, `Dirty`, and `Updating`, including a current null when `T` is nullable. `Loading` and `Failure` take that same branch if they have a non-null `prev`. In the absence branch, a `Failure` passes its typed error and other variants pass null.
 - `deferredValueOrNull()` returns a completed `Deferred` for an immediately available value. A `Loading` without a previous value reuses its `future` when provided. Other absent values produce a completed deferred containing null. To share a manually completed load, supply the same `CompletableDeferred` as `future` and `completer`. The caller owns its completion and cancellation.
+
+## JSON snapshot persistence
+
+`StatefulDataJson<T, E>` accepts a `KSerializer<T>`, a `KSerializer<E>`, an optional custom `KSerializer<DirtyKind>`, and an optional `Json` instance. Use `encode(snapshot)` and `decode(text)` to persist and restore a snapshot.
+
+The versioned JSON object stores the variant, its current payload where applicable, its `prev` payload when present, and its other data fields. A current null payload and an absent previous payload remain distinct. `prev` is the previous payload held by the Dart model. It carries no snapshot history. Built-in dirty kinds have fixed tags. Custom kinds use the supplied serializer. Active futures and completers are runtime state, so restored loading and updating snapshots have null handles.

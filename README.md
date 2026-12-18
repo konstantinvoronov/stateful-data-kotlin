@@ -141,6 +141,27 @@ fun profileTitle(state: ProfileState): String = state.either(
 )
 ```
 
+## Store and restore a snapshot
+
+Use `StatefulDataJson` with serializers for your payload and error types. It restores the exact variant and its fields, including the previous payload in `prev`, the failure, the dirty reason, and sequence and timestamps.
+
+```kotlin
+import dev.konstantinvoronov.statefuldata.*
+import kotlinx.serialization.builtins.serializer
+
+val codec = StatefulDataJson(String.serializer(), Int.serializer())
+val state = Ready<String, Int>("Ada", sequence = 7).toDirty("Ada Lovelace")
+val stored = codec.encode(state) // Write the string to your storage.
+val restored = codec.decode(stored)
+
+check(restored is Dirty)
+check(restored.value == "Ada Lovelace")
+check(restored.prev == "Ada")
+check(restored.sequence == 8L)
+```
+
+Pass a `dirtyKindSerializer` if your app uses custom dirty kinds. A restored `Loading` or `Updating` has null `future` and `completer`. If a request was in progress when the snapshot was saved, the app decides whether to restart it.
+
 ## Build and test
 
 Run `./gradlew jvmTest` with JDK 17 or newer. On Apple silicon with Xcode, run `./gradlew iosSimulatorArm64Test` to execute the same common tests on the iOS simulator.
