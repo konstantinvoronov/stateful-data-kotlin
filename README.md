@@ -7,10 +7,10 @@ A standalone Kotlin Multiplatform port of Konstantin Voronov’s [stateful_data 
 Add the dependency to `commonMain` in a Kotlin Multiplatform project or to the dependencies block in a JVM or Android project. Resolve it from Maven Central.
 
 ```kotlin
-implementation("io.github.konstantinvoronov:stateful-data:0.1.2")
+implementation("io.github.konstantinvoronov:stateful-data:0.2.0")
 ```
 
-Version 0.1.2 targets Java 17 for JVM and Android consumers. It also includes the Kotlin/Native variants for iOS devices and simulators.
+The JVM artifact targets Java 17 for JVM and Android consumers. It also includes the Kotlin/Native variants for iOS devices and simulators.
 
 ## Lifecycle in action
 
@@ -153,24 +153,28 @@ fun profileTitle(state: ProfileState): String = state.either(
 
 ## Store and restore a snapshot
 
-Use `StatefulDataJson` with serializers for your payload and error types. It restores the exact variant and its fields, including the previous payload in `prev`, the failure, the dirty reason, and sequence and timestamps.
+When upgrading from 0.1.2, replace calls to `StatefulDataJson` with the extensions below or the explicit serializer API. Saved JSON from 0.1.2 works with either approach.
+
+Use `encode()` and `StatefulData.decode<T, E>()` with types supported by Kotlin Serialization. The round trip restores the exact variant and its fields, including the previous payload in `prev`, the failure, the dirty reason, and sequence and timestamps.
 
 ```kotlin
 import dev.konstantinvoronov.statefuldata.*
-import kotlinx.serialization.builtins.serializer
 
-val codec = StatefulDataJson(String.serializer(), Int.serializer())
-val state = Ready<String, Int>("Ada", sequence = 7).toDirty("Ada Lovelace")
-val stored = codec.encode(state) // Write the string to your storage.
-val restored = codec.decode(stored)
+fun main() {
+    val state = Ready<String, Int>("Ada", sequence = 7).toDirty("Ada Lovelace")
+    val stored = state.encode() // Write the string to your storage.
+    val restored = StatefulData.decode<String, Int>(stored)
 
-check(restored is Dirty)
-check(restored.value == "Ada Lovelace")
-check(restored.prev == "Ada")
-check(restored.sequence == 8L)
+    check(restored is Dirty)
+    check(restored.value == "Ada Lovelace")
+    check(restored.prev == "Ada")
+    check(restored.sequence == 8L)
+}
 ```
 
-Pass a `dirtyKindSerializer` if your app uses custom dirty kinds. A restored `Loading` or `Updating` has null `future` and `completer`. If a request was in progress when the snapshot was saved, the app decides whether to restart it.
+If you already supply payload and error serializers, see the [explicit serializer example](API.md#explicit-serializers).
+
+For custom dirty kinds, register a contextual serializer for `DirtyKind` in a `Json` instance and pass it to both functions. A restored `Loading` or `Updating` has null `future` and `completer`. If a request was in progress when the snapshot was saved, the app decides whether to restart it.
 
 ## Build and test
 

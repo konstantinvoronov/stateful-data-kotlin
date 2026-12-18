@@ -4,14 +4,18 @@ package dev.konstantinvoronov.statefuldata
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.datetime.Instant
+import kotlinx.serialization.Serializable
 
 /** The lifecycle of a payload [T] with a domain failure of type [E]. */
+@Serializable(with = StatefulDataSerializer::class)
 sealed class StatefulData<T, E : Any>(
     /** Order of this snapshot, or null when unspecified. */
     val sequence: Long?,
     /** Optional timestamp supplied by the caller for the current payload. */
     val updatedAt: Instant?,
 ) {
+    companion object {}
+
     abstract val value: T?
 
     /**

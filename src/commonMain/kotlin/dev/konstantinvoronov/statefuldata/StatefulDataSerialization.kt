@@ -2,28 +2,42 @@
 package dev.konstantinvoronov.statefuldata
 
 import kotlinx.datetime.Instant
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-/**
- * Persists a lifecycle snapshot with its current and previous payloads.
- * A restored [Loading] or [Updating] has no live future or completer.
- */
-class StatefulDataJson<T, E : Any>(
+/** Encode the snapshot as JSON, excluding live futures and completers. */
+inline fun <reified T, reified E : Any> StatefulData<T, E>.encode(json: Json = Json): String =
+    json.encodeToString<StatefulData<T, E>>(this)
+
+/** Restore a snapshot from the versioned StatefulData JSON format. */
+inline fun <reified T, reified E : Any> StatefulData.Companion.decode(
+    encoded: String,
+    json: Json = Json,
+): StatefulData<T, E> = json.decodeFromString(encoded)
+
+internal class StatefulDataSerializer<T, E : Any>(
     private val valueSerializer: KSerializer<T>,
     private val errorSerializer: KSerializer<E>,
-    private val dirtyKindSerializer: KSerializer<DirtyKind>? = null,
-    private val json: Json = Json,
-) {
-    fun encode(snapshot: StatefulData<T, E>): String {
+) : KSerializer<StatefulData<T, E>> {
+    override val descriptor = buildClassSerialDescriptor("dev.konstantinvoronov.statefuldata.StatefulData")
+
+    override fun serialize(encoder: Encoder, value: StatefulData<T, E>) {
+        val output = encoder as? JsonEncoder ?: throw SerializationException("StatefulData requires JSON")
+        val json = output.json
+        val snapshot = value
         val document = buildJsonObject {
             put("version", 1)
             snapshot.sequence?.let { put("sequence", it) }
@@ -32,38 +46,41 @@ class StatefulDataJson<T, E : Any>(
                 is Uninitialized -> "uninitialized"
                 is Empty -> "empty"
                 is Ready -> {
-                    putValue("value", snapshot.value)
+                    put("value", json.encodeToJsonElement(valueSerializer, snapshot.value))
                     "ready"
                 }
                 is Loading -> {
-                    snapshot.prev?.let { putValue("prev", it) }
+                    snapshot.prev?.let { put("prev", json.encodeToJsonElement(valueSerializer, it)) }
                     "loading"
                 }
                 is Updating -> {
-                    putValue("value", snapshot.value)
-                    snapshot.prev?.let { putValue("prev", it) }
+                    put("value", json.encodeToJsonElement(valueSerializer, snapshot.value))
+                    snapshot.prev?.let { put("prev", json.encodeToJsonElement(valueSerializer, it)) }
                     "updating"
                 }
                 is Failure -> {
                     put("failure", json.encodeToJsonElement(errorSerializer, snapshot.failure))
-                    snapshot.prev?.let { putValue("prev", it) }
+                    snapshot.prev?.let { put("prev", json.encodeToJsonElement(valueSerializer, it)) }
                     "failure"
                 }
                 is Dirty -> {
-                    putValue("value", snapshot.value)
-                    snapshot.prev?.let { putValue("prev", it) }
-                    put("kind", encodeKind(snapshot.kind))
+                    put("value", json.encodeToJsonElement(valueSerializer, snapshot.value))
+                    snapshot.prev?.let { put("prev", json.encodeToJsonElement(valueSerializer, it)) }
+                    put("kind", encodeKind(json, snapshot.kind))
                     snapshot.dirtyAt?.let { put("dirtyAt", it.toString()) }
                     "dirty"
                 }
             }
             put("state", state)
         }
-        return json.encodeToString(JsonObject.serializer(), document)
+        output.encodeJsonElement(document)
     }
 
-    fun decode(encoded: String): StatefulData<T, E> {
-        val document = json.decodeFromString(JsonObject.serializer(), encoded)
+    override fun deserialize(decoder: Decoder): StatefulData<T, E> {
+        val input = decoder as? JsonDecoder ?: throw SerializationException("StatefulData requires JSON")
+        val json = input.json
+        val document = input.decodeJsonElement() as? JsonObject
+            ?: throw SerializationException("Expected a StatefulData JSON object")
         if (document["version"] != JsonPrimitive(1)) {
             throw SerializationException("Unsupported StatefulData JSON version")
         }
@@ -77,9 +94,9 @@ class StatefulDataJson<T, E : Any>(
         return when (val state = document.required("state").asString("state")) {
             "uninitialized" -> Uninitialized(sequence, updatedAt)
             "empty" -> Empty(sequence, updatedAt)
-            "ready" -> Ready(document.decodeValue(), sequence, updatedAt)
+            "ready" -> Ready(document.decodeValue(json), sequence, updatedAt)
             "loading" -> Loading(previous, sequence = sequence, updatedAt = updatedAt)
-            "updating" -> Updating(document.decodeValue(), previous, sequence = sequence, updatedAt = updatedAt)
+            "updating" -> Updating(document.decodeValue(json), previous, sequence = sequence, updatedAt = updatedAt)
             "failure" -> Failure(
                 json.decodeFromJsonElement(errorSerializer, document.required("failure")),
                 previous,
@@ -87,9 +104,9 @@ class StatefulDataJson<T, E : Any>(
                 updatedAt,
             )
             "dirty" -> Dirty(
-                document.decodeValue(),
+                document.decodeValue(json),
                 previous,
-                decodeKind(document.required("kind")),
+                decodeKind(json, document.required("kind")),
                 document.instant("dirtyAt"),
                 sequence,
                 updatedAt,
@@ -98,31 +115,30 @@ class StatefulDataJson<T, E : Any>(
         }
     }
 
-    private fun JsonObjectBuilder.putValue(name: String, value: T) {
-        put(name, json.encodeToJsonElement(valueSerializer, value))
-    }
+    private fun JsonObject.decodeValue(json: Json): T =
+        json.decodeFromJsonElement(valueSerializer, required("value"))
 
-    private fun JsonObject.decodeValue(): T = json.decodeFromJsonElement(valueSerializer, required("value"))
-
-    private fun encodeKind(kind: DirtyKind): JsonElement = when (kind) {
+    private fun encodeKind(json: Json, kind: DirtyKind): JsonElement = when (kind) {
         EditedDirty -> JsonPrimitive("edited")
         ValidatedDirty -> JsonPrimitive("validated")
         CachedDirty -> JsonPrimitive("cached")
         else -> buildJsonObject {
-            put("custom", json.encodeToJsonElement(customKindSerializer(), kind))
+            put("custom", json.encodeToJsonElement(customKindSerializer(json), kind))
         }
     }
 
-    private fun decodeKind(kind: JsonElement): DirtyKind = when (kind) {
+    private fun decodeKind(json: Json, kind: JsonElement): DirtyKind = when (kind) {
         JsonPrimitive("edited") -> EditedDirty
         JsonPrimitive("validated") -> ValidatedDirty
         JsonPrimitive("cached") -> CachedDirty
-        is JsonObject -> json.decodeFromJsonElement(customKindSerializer(), kind.required("custom"))
+        is JsonObject -> json.decodeFromJsonElement(customKindSerializer(json), kind.required("custom"))
         else -> throw SerializationException("Unknown StatefulData dirty kind")
     }
 
-    private fun customKindSerializer(): KSerializer<DirtyKind> =
-        dirtyKindSerializer ?: throw SerializationException("Custom dirty kinds require a dirtyKindSerializer")
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun customKindSerializer(json: Json): KSerializer<DirtyKind> =
+        json.serializersModule.getContextual(DirtyKind::class)
+            ?: throw SerializationException("Register a contextual DirtyKind serializer for custom dirty kinds")
 
     private fun JsonObject.required(name: String): JsonElement =
         this[name] ?: throw SerializationException("Missing StatefulData field: $name")

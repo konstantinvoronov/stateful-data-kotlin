@@ -42,6 +42,18 @@ The previous-value rules follow the Dart library. A transition usually takes the
 
 ## JSON snapshot persistence
 
-`StatefulDataJson<T, E>` accepts a `KSerializer<T>`, a `KSerializer<E>`, an optional custom `KSerializer<DirtyKind>`, and an optional `Json` instance. Use `encode(snapshot)` and `decode(text)` to persist and restore a snapshot.
+Use `snapshot.encode()` and `StatefulData.decode<T, E>(text)`. Both accept an optional `Json` instance. Kotlin Serialization resolves the serializers for `T` and `E`. Use the static type `StatefulData<T, E>` when calling `Json.encodeToString` or `Json.decodeFromString` directly.
 
-The versioned JSON object stores the variant, its current payload where applicable, its `prev` payload when present, and its other data fields. A current null payload and an absent previous payload remain distinct. `prev` is the previous payload held by the Dart model. It carries no snapshot history. Built-in dirty kinds have fixed tags. Custom kinds use the supplied serializer. Active futures and completers are runtime state, so restored loading and updating snapshots have null handles.
+The versioned JSON object stores the variant, its current payload where applicable, its `prev` payload when present, and its other data fields. A current null payload and an absent previous payload remain distinct. `prev` is the previous payload held by the Dart model. It carries no snapshot history. Built-in dirty kinds have fixed tags. Custom kinds use a contextual serializer registered for `DirtyKind` in the supplied `Json` instance. Active futures and completers are runtime state, so restored loading and updating snapshots have null handles.
+
+### Explicit serializers
+
+If you migrate a caller that already supplies serializers, or call from a generic function where the types are not reified, use the generated `StatefulData.serializer(valueSerializer, errorSerializer)` with Kotlin Serialization directly.
+
+```kotlin
+val serializer = StatefulData.serializer(valueSerializer, errorSerializer)
+val stored = json.encodeToString(serializer, snapshot)
+val restored = json.decodeFromString(serializer, stored)
+```
+
+Use the same `Json` configuration for encoding and decoding, including any contextual `DirtyKind` serializer.

@@ -4,13 +4,16 @@ package dev.konstantinvoronov.statefuldata
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.datetime.Instant
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.SerializationException
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.modules.SerializersModule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -18,8 +21,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
-class StatefulDataJsonTest {
-    private val codec = StatefulDataJson(String.serializer().nullable, Int.serializer())
+class StatefulDataSerializationTest {
     private val time = Instant.parse("2026-12-18T12:00:00Z")
     private object Conflict : DirtyKind
 
@@ -38,7 +40,7 @@ class StatefulDataJsonTest {
         )
 
         for (state in states) {
-            val restored = codec.decode(codec.encode(state))
+            val restored = StatefulData.decode<String?, Int>(state.encode())
             assertEquals(state.value, restored.value)
             assertEquals(state.sequence, restored.sequence)
             assertEquals(state.updatedAt, restored.updatedAt)
@@ -75,7 +77,7 @@ class StatefulDataJsonTest {
         val base = Ready<String?, Int>("before")
         val states = listOf(Ready<String?, Int>(null), base.toDirty(null), base.toUpdating(null))
         for (state in states) {
-            val restored = codec.decode(codec.encode(state))
+            val restored = StatefulData.decode<String?, Int>(state.encode())
             assertEquals("current null", restored.either(
                 onValue = {
                     assertNull(it)
@@ -84,14 +86,14 @@ class StatefulDataJsonTest {
                 onNoValue = { error("The current value is present and null") },
             ))
         }
-        val dirty = assertIs<Dirty<String?, Int>>(codec.decode(codec.encode(states[1])))
+        val dirty = assertIs<Dirty<String?, Int>>(StatefulData.decode<String?, Int>(states[1].encode()))
         assertEquals("before", dirty.prev)
         val failedUpdate = base.toUpdating(null).toFailure(503)
-        assertNull(assertIs<Failure<String?, Int>>(codec.decode(codec.encode(failedUpdate))).prev)
+        assertNull(assertIs<Failure<String?, Int>>(StatefulData.decode<String?, Int>(failedUpdate.encode())).prev)
     }
 
     @Test
-    fun customDirtyKindsRequireAnExplicitSerializer() {
+    fun restoresLegacyCustomDirtyKindWithExplicitSerializers() {
         val kinds = object : KSerializer<DirtyKind> {
             override val descriptor = PrimitiveSerialDescriptor("TestDirtyKind", PrimitiveKind.STRING)
             override fun serialize(encoder: Encoder, value: DirtyKind) {
@@ -104,21 +106,45 @@ class StatefulDataJsonTest {
                 return Conflict
             }
         }
-        val custom = StatefulDataJson(String.serializer().nullable, Int.serializer(), kinds)
-        val dirty = Dirty<String?, Int>("saved", kind = Conflict)
-        val encoded = custom.encode(dirty)
-        assertSame(Conflict, assertIs<Dirty<String?, Int>>(custom.decode(encoded)).kind)
-        assertFailsWith<SerializationException> { codec.encode(dirty) }
-        assertFailsWith<SerializationException> { codec.decode(encoded) }
+        val custom = Json { serializersModule = SerializersModule { contextual(DirtyKind::class, kinds) } }
+        val legacy = """
+            {"version":1,"sequence":8,"value":"edited","prev":"saved","kind":{"custom":"conflict"},"state":"dirty"}
+        """.trimIndent()
+        val serializer = StatefulData.serializer(String.serializer().nullable, Int.serializer())
+        val dirty = assertIs<Dirty<String?, Int>>(custom.decodeFromString(serializer, legacy))
+
+        assertEquals("edited", dirty.value)
+        assertEquals("saved", dirty.prev)
+        assertEquals(8L, dirty.sequence)
+        assertSame(Conflict, dirty.kind)
+        assertEquals(legacy, custom.encodeToString(serializer, dirty))
+        assertEquals(legacy, dirty.encode(custom))
+        assertSame(Conflict, assertIs<Dirty<String?, Int>>(StatefulData.decode<String?, Int>(legacy, custom)).kind)
+        assertFailsWith<SerializationException> { dirty.encode() }
+        assertFailsWith<SerializationException> { StatefulData.decode<String?, Int>(legacy) }
+    }
+
+    @Serializable
+    private data class Profile(val name: String)
+
+    @Test
+    fun standardKotlinSerializationUsesTheSameVersionedFormat() {
+        val legacy = """{"version":1,"sequence":8,"value":{"name":"Ada Lovelace"},"prev":{"name":"Ada"},"kind":"edited","state":"dirty"}"""
+        val restored = Json.decodeFromString<StatefulData<Profile, Int>>(legacy)
+        val dirty = assertIs<Dirty<Profile, Int>>(restored)
+        assertEquals(Profile("Ada Lovelace"), dirty.value)
+        assertEquals(Profile("Ada"), dirty.prev)
+        assertEquals(legacy, dirty.encode())
+        assertEquals(legacy, Json.encodeToString<StatefulData<Profile, Int>>(dirty))
     }
 
     @Test
     fun rejectsUnsupportedVersionsAndMissingCurrentPayload() {
         assertFailsWith<SerializationException> {
-            codec.decode("""{"version":2,"state":"empty"}""")
+            StatefulData.decode<String?, Int>("""{"version":2,"state":"empty"}""")
         }
         assertFailsWith<SerializationException> {
-            codec.decode("""{"version":1,"state":"ready"}""")
+            StatefulData.decode<String?, Int>("""{"version":1,"state":"ready"}""")
         }
     }
 }
