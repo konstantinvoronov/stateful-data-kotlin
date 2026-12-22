@@ -40,6 +40,22 @@ The previous-value rules follow the Dart library. A transition usually takes the
 - `either(onValue, onNoValue)` calls `onValue` for `Ready`, `Dirty`, and `Updating`, including a current null when `T` is nullable. `Loading` and `Failure` take that same branch if they have a non-null `prev`. In the absence branch, a `Failure` passes its typed error and other variants pass null.
 - `deferredValueOrNull()` returns a completed `Deferred` for an immediately available value. A `Loading` without a previous value reuses its `future` when provided. Other absent values produce a completed deferred containing null. To share a manually completed load, supply the same `CompletableDeferred` as `future` and `completer`. The caller owns its completion and cancellation.
 
+## Presentation builders
+
+`snapshot.statefulBuilder(shimmer, builder, failureBuilder, emptyBuilder)` returns the result of one callback. Each callback returns the same caller-selected type. The value callback receives `(value, inProgress, error)`.
+
+| Snapshot | Callback |
+| --- | --- |
+| `Uninitialized` or `Loading` without `prev` | `shimmer()` |
+| `Loading` with `prev` | `builder(prev, true, null)` |
+| `Ready` or `Dirty` | `builder(value, false, null)` |
+| `Updating` | `builder(value, true, null)` |
+| `Failure` with `prev` | `builder(prev, false, failure)` |
+| `Failure` without `prev` | `failureBuilder(failure)` |
+| `Empty` | `emptyBuilder()` |
+
+For a nullable payload type, a null current value in `Ready`, `Dirty`, or `Updating` still goes to `builder`. The `Flow<StatefulData<T, E>>.statefulBuilder(...)` overload returns one presentation per upstream snapshot. Supply the initial presentation at the UI layer if the source may take time to emit. Upstream exceptions propagate through collection. To render an error with the failure callbacks, emit a typed `Failure` snapshot.
+
 ## JSON snapshot persistence
 
 Use `snapshot.encode()` and `StatefulData.decode<T, E>(text)`. Both accept an optional `Json` instance. Kotlin Serialization resolves the serializers for `T` and `E`. Use the static type `StatefulData<T, E>` when calling `Json.encodeToString` or `Json.decodeFromString` directly.
